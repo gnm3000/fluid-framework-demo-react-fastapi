@@ -2,6 +2,16 @@
 
 Real-time collaboration demo using **Fluid Framework** for CRDT-based sync, **React + TypeScript** frontend, and a **FastAPI** backend.
 
+
+## Demo
+
+
+
+https://github.com/user-attachments/assets/0694b9e6-95e8-43a5-bca2-dcef51a97799
+
+
+
+
 ## Stack
 
 | Layer | Tech |
