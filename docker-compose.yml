@@ -1,0 +1,37 @@
+services:
+
+  tinylicious:
+    build:
+      context: .
+      dockerfile: tinylicious.Dockerfile
+    ports:
+      - "7070:7070"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8076:8076"
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend:/app
+      - /app/.venv
+    depends_on:
+      - tinylicious
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5184:5184"
+    env_file:
+      - ./frontend/.env
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+      - tinylicious

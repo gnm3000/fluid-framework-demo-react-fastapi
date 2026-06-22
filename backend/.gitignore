@@ -1,0 +1,28 @@
+# Python bytecode
+__pycache__/
+*.py[oc]
+*.pyd
+
+# Build / distribution
+build/
+dist/
+wheels/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+
+# uv
+.uv/
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables — never commit secrets
+.env
+.env.local
+.env.*.local
