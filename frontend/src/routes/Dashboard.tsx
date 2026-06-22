@@ -1,17 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-
-interface Product {
-  id: number
-  name: string
-  price: number
-}
-
-async function fetchProducts(): Promise<Product[]> {
-  const res = await fetch(`${import.meta.env.VITE_API_URL}/products`)
-  if (!res.ok) throw new Error('Failed to fetch products')
-  return res.json()
-}
+import { fetchProducts } from '../api/products'
 
 export function Dashboard() {
   const { data, isLoading, isError } = useQuery({

@@ -5,67 +5,11 @@ import {
   useFluidProduct,
   LOCAL_USER_COLOR,
   LOCAL_USER_NAME,
-  type PeerPresence,
 } from '../hooks/useFluidProduct'
-
-interface Product {
-  id: number
-  name: string
-  price: number
-}
-
-async function fetchProduct(id: string): Promise<Product> {
-  const res = await fetch(`${import.meta.env.VITE_API_URL}/products/${id}`)
-  if (!res.ok) throw new Error('Product not found')
-  return res.json()
-}
-
-async function saveProduct(id: string, name: string, price: string): Promise<Product> {
-  const res = await fetch(`${import.meta.env.VITE_API_URL}/products/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, price: parseFloat(price) || 0 }),
-  })
-  if (!res.ok) throw new Error('Save failed')
-  return res.json()
-}
-
-// ── Peer avatar ──────────────────────────────────────────────────────────────
-function Avatar({ color, name, size = 28 }: { color: string; name: string; size?: number }) {
-  const initials = name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
-  return (
-    <div
-      title={name}
-      style={{
-        width: size, height: size,
-        background: `${color}22`,
-        border: `2px solid ${color}`,
-        borderRadius: '50%',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: size * 0.36, fontWeight: 700, color,
-        flexShrink: 0,
-      }}
-    >
-      {initials}
-    </div>
-  )
-}
-
-// ── Field presence badge ─────────────────────────────────────────────────────
-function FieldBadge({ peer }: { peer: PeerPresence }) {
-  return (
-    <span
-      style={{ color: peer.color }}
-      className="text-[11px] font-medium flex items-center gap-1"
-    >
-      <span
-        style={{ background: peer.color }}
-        className="w-1.5 h-1.5 rounded-full inline-block"
-      />
-      {peer.name} is editing
-    </span>
-  )
-}
+import { fetchProduct, saveProduct } from '../api/products'
+import { Avatar } from '../components/Avatar'
+import { FieldBadge } from '../components/FieldBadge'
+import type { Product } from '../types/product'
 
 // ── Main editor (mounted only when product data is ready) ────────────────────
 function ProductEditor({ product }: { product: Product }) {

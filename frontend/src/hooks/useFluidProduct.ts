@@ -4,30 +4,12 @@ import type { AzureContainerServices } from '@fluidframework/azure-client'
 import { InsecureTokenProvider } from '@fluidframework/test-client-utils'
 import { SharedMap } from 'fluid-framework/legacy'
 import type { IFluidContainer } from 'fluid-framework'
+import { LOCAL_USER_ID, LOCAL_USER_COLOR, LOCAL_USER_NAME } from '../lib/identity'
+import { getContainerId, saveContainerId } from '../api/fluid'
+import { RELAY_URL } from '../lib/config'
 
-// ── Stable user identity per browser ────────────────────────────────────────
-const PEER_COLORS = [
-  '#a78bfa', '#34d399', '#fb923c', '#f472b6',
-  '#38bdf8', '#facc15', '#f87171', '#6ee7b7',
-]
-
-function getOrCreate(key: string, factory: () => string): string {
-  let v = localStorage.getItem(key)
-  if (!v) { v = factory(); localStorage.setItem(key, v) }
-  return v
-}
-
-export const LOCAL_USER_ID = getOrCreate(
-  'fluid-uid',
-  () => `u-${Math.random().toString(36).slice(2, 9)}`,
-)
-export const LOCAL_USER_COLOR = PEER_COLORS[
-  LOCAL_USER_ID.split('').reduce((a, c) => a + c.charCodeAt(0), 0) % PEER_COLORS.length
-]
-export const LOCAL_USER_NAME = getOrCreate(
-  'fluid-uname',
-  () => `User ${LOCAL_USER_ID.slice(-4).toUpperCase()}`,
-)
+// Re-export so existing consumers keep working with a single import point
+export { LOCAL_USER_ID, LOCAL_USER_COLOR, LOCAL_USER_NAME } from '../lib/identity'
 
 // ── Container schema ─────────────────────────────────────────────────────────
 const containerSchema = {
@@ -37,9 +19,7 @@ const containerSchema = {
   },
 } as const
 
-// ── Tinylicious client (dev) ─────────────────────────────────────────────────
-const RELAY_URL = import.meta.env.VITE_FLUID_RELAY_URL ?? 'http://localhost:7070'
-
+// ── Fluid client (dev — Tinylicious) ─────────────────────────────────────────
 function createLocalClient(): AzureClient {
   return new AzureClient({
     connection: {
@@ -51,32 +31,6 @@ function createLocalClient(): AzureClient {
       endpoint: RELAY_URL,
     },
   })
-}
-
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8076'
-
-// Container ID lives only in the backend — no localStorage.
-// This ensures every browser, incognito window, and device joins the same container.
-async function getContainerId(productId: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${API_URL}/api/fluid/container/${productId}`)
-    const data = await res.json()
-    return data.container_id ?? null
-  } catch {
-    return null
-  }
-}
-
-async function saveContainerId(productId: string, containerId: string): Promise<void> {
-  try {
-    await fetch(`${API_URL}/api/fluid/container/${productId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ container_id: containerId }),
-    })
-  } catch {
-    // non-fatal — session still works, other browsers won't discover this container
-  }
 }
 
 // ── Public types ─────────────────────────────────────────────────────────────
@@ -114,16 +68,16 @@ export function useFluidProduct({
   initialName = '',
   initialPrice = '',
 }: UseFluidProductOptions): UseFluidProductReturn {
-  const [fields, setFields]     = useState<ProductFields | null>(null)
+  const [fields, setFields]       = useState<ProductFields | null>(null)
   const [peerCount, setPeerCount] = useState(0)
   const [connected, setConnected] = useState(false)
-  const [peers, setPeers]       = useState<PeerPresence[]>([])
-  const [error, setError]       = useState<string | null>(null)
+  const [peers, setPeers]         = useState<PeerPresence[]>([])
+  const [error, setError]         = useState<string | null>(null)
 
-  const containerRef   = useRef<IFluidContainer | null>(null)
-  const servicesRef    = useRef<AzureContainerServices | null>(null)
-  const fieldsMapRef   = useRef<SharedMap | null>(null)
-  const presenceMapRef = useRef<SharedMap | null>(null)
+  const containerRef    = useRef<IFluidContainer | null>(null)
+  const servicesRef     = useRef<AzureContainerServices | null>(null)
+  const fieldsMapRef    = useRef<SharedMap | null>(null)
+  const presenceMapRef  = useRef<SharedMap | null>(null)
   const currentFocusRef = useRef<string | null>(null)
 
   const syncFields = useCallback(() => {
@@ -152,8 +106,11 @@ export function useFluidProduct({
     setError(null)
     const client = createLocalClient()
 
-    async function connectContainer(seedName: string, seedPrice: string): Promise<{ container: IFluidContainer; services: AzureContainerServices }> {
-      const existingId = await getContainerId(productId)  // now async — checks backend
+    async function connectContainer(
+      seedName: string,
+      seedPrice: string,
+    ): Promise<{ container: IFluidContainer; services: AzureContainerServices }> {
+      const existingId = await getContainerId(productId)
 
       if (existingId) {
         try {
@@ -163,13 +120,12 @@ export function useFluidProduct({
         }
       }
 
-      // Create new container seeded with REST API values
       const result = await client.createContainer(containerSchema, '2')
       const m = result.container.initialObjects.productFields as SharedMap
       m.set('name', seedName)
       m.set('price', seedPrice)
       const newId = await result.container.attach()
-      await saveContainerId(productId, newId)  // saves to localStorage + backend
+      await saveContainerId(productId, newId)
       return result
     }
 
@@ -182,14 +138,10 @@ export function useFluidProduct({
         fieldsMapRef.current   = container.initialObjects.productFields as SharedMap
         presenceMapRef.current = container.initialObjects.presence as SharedMap
 
-        // Listen for field changes (local + remote)
         fieldsMapRef.current.on('valueChanged', syncFields)
         syncFields()
 
-        // Listen for presence changes
         presenceMapRef.current.on('valueChanged', syncPresence)
-
-        // Register own presence immediately — so we appear in other users' peer list
         presenceMapRef.current.set(LOCAL_USER_ID, {
           field: null,
           color: LOCAL_USER_COLOR,
@@ -197,13 +149,11 @@ export function useFluidProduct({
         })
         syncPresence()
 
-        // Audience (connected peers) — accessed via services in v2
         const syncAudience = () => {
           const size = services.audience.getMembers().size
           setPeerCount(Math.max(0, size - 1))
         }
 
-        // Re-announce own presence so new joiners receive a valueChanged event and see us immediately
         const reannouncePresence = () => {
           presenceMapRef.current?.set(LOCAL_USER_ID, {
             field: currentFocusRef.current,
@@ -215,15 +165,15 @@ export function useFluidProduct({
         container.on('connected', () => {
           setConnected(true)
           syncAudience()
-          syncPresence()       // re-read presence after container is fully synced
-          reannouncePresence() // announce self so peers that were already here see us via valueChanged
+          syncPresence()
+          reannouncePresence()
         })
         container.on('disconnected', () => { setConnected(false) })
+
         services.audience.on('membersChanged', () => {
           syncAudience()
-          reannouncePresence() // new member joined — re-announce so they see us via valueChanged
+          reannouncePresence()
 
-          // Remove presence entries for users that have left
           const m = presenceMapRef.current
           if (m) {
             const connectedIds = new Set(
@@ -249,7 +199,6 @@ export function useFluidProduct({
 
     return () => {
       disposed = true
-      // Clear own presence
       presenceMapRef.current?.set(LOCAL_USER_ID, {
         field: null, color: LOCAL_USER_COLOR, name: LOCAL_USER_NAME,
       })
